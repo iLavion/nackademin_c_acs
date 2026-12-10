@@ -7,6 +7,16 @@ set_warnings("all", "error")
 
 target("nackademin_c_acs")
 set_kind("binary")
-add_files("src/*.c")
-add_cflags("-fstack-usage", { force = true })
-set_toolset("ld", "gcc")
+add_includedirs("include")
+add_files("src/*.c", "src/acs/*.c")
+
+if is_plat("windows") then
+    add_files("src/platform/windows.c")
+elseif is_plat("linux", "macosx", "bsd") then
+    add_files("src/platform/posix.c")
+end
+
+if not is_plat("windows") then
+    add_cflags("-fstack-usage", { force = true })
+    set_toolset("ld", "gcc")
+end
