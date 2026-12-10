@@ -1,9 +1,9 @@
 {
-  "format_on_save": "on",
-  "languages": {
-    "C": {
-      "tab_size": 2,
-      "hard_tabs": false,
+    "format_on_save": "on",
+    "languages": {
+        "C": {
+            "tab_size": 4,
+            "hard_tabs": false,
+        },
     },
-  },
 }
