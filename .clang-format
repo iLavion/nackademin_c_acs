@@ -1,0 +1,68 @@
+BasedOnStyle: LLVM
+
+# General
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 100
+ContinuationIndentWidth: 4
+
+# Brackets and braces
+AlignAfterOpenBracket: BlockIndent
+BreakBeforeBraces: Attach
+AllowShortBlocksOnASingleLine: Empty
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+# Function declarations and definitions
+BreakAfterReturnType: None
+BreakFunctionDefinitionParameters: false
+BinPackParameters: OnePerLine
+AllowAllParametersOfDeclarationOnNextLine: false
+
+# Function calls
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: false
+
+# Alignment
+AlignConsecutiveDeclarations:
+    Enabled: true
+    AcrossEmptyLines: false
+    AcrossComments: false
+    AlignFunctionDeclarations: false
+    AlignFunctionPointers: false
+
+AlignConsecutiveAssignments: false
+AlignConsecutiveMacros: false
+AlignOperands: false
+AlignTrailingComments: false
+AlignEscapedNewlines: DontAlign
+
+# Operators
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+BreakStringLiterals: false
+
+# Pointers
+DerivePointerAlignment: false
+PointerAlignment: Right
+
+# Includes
+IncludeBlocks: Regroup
+SortIncludes: true
+IncludeCategories:
+    - Regex: "^<.*>"
+      Priority: 1
+    - Regex: '^".*"'
+      Priority: 2
+
+# Comments and whitespace
+ReflowComments: true
+AlwaysBreakBeforeMultilineStrings: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+
+# Control statements
+IndentCaseLabels: true
+SpaceBeforeParens: ControlStatements
