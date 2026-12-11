@@ -9,6 +9,7 @@
 #define BLACK "\033[30m"
 #define GREEN "\033[32m"
 #define RED "\033[31m"
+#define YELLOW "\033[33m"
 
 typedef enum {
     SCREEN_MENU,

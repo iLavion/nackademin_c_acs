@@ -32,7 +32,7 @@ static void print_cards(const CardRegistry *cards) {
 
         if (card->malformed) {
             malformed++;
-            printf("  - " RED "[malformed card #%zu]" RESET "\n", malformed);
+            printf("  - " YELLOW "[malformed card #%zu]" RESET "\n", malformed);
             continue;
         }
 

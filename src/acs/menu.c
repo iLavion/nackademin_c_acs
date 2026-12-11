@@ -36,10 +36,12 @@ menu_render(const Door *door, const CardRegistry *cards, size_t selected, uint32
     ui_title("Admin panel");
 
     if (cards->load_failed) {
-        printf(RED "Could not read cards.json sooo starting with a new empty registry\n\n" RESET);
+        printf(
+            YELLOW "Could not read cards.json sooo starting with a new empty registry\n\n" RESET
+        );
     }
     if (cards->malformed_count > 0) {
-        printf(RED "Malformed card entries found: %zu\n\n" RESET, cards->malformed_count);
+        printf(YELLOW "Malformed card entries found: %zu\n\n" RESET, cards->malformed_count);
     }
 
     if (door_is_open(door)) {
