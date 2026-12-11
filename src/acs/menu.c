@@ -1,20 +1,41 @@
-#include <door.h>
-#include <input.h>
-#include <state.h>
-#include <stdbool.h>
-#include <stdint.h>
+#include <app.h>
 #include <stdio.h>
 
-static const char *const items[] = {"Open door", "Item 2", "Item 3", "Exit"};
-static const uint8_t     item_count = sizeof(items) / sizeof(items[0]);
+#define DOOR_OPEN_MS 3000u
 
-static uint32_t door_tenths_left(void) {
-    return (door_remaining_ms() + 99u) / 100u;
+static bool     door_opened = false;
+static uint32_t door_opened_at = 0;
+
+static void door_open(void) {
+    door_opened = true;
+    door_opened_at = platform_ticks_ms();
 }
 
+static bool door_is_open(void) {
+    return door_opened && platform_ticks_ms() - door_opened_at < DOOR_OPEN_MS;
+}
+
+static uint32_t door_tenths_left(void) {
+    if (!door_opened) {
+        return 0;
+    }
+
+    uint32_t elapsed = platform_ticks_ms() - door_opened_at;
+    return elapsed >= DOOR_OPEN_MS ? 0 : (DOOR_OPEN_MS - elapsed + 99u) / 100u;
+}
+
+enum { ITEM_OPEN_DOOR, ITEM_2, ITEM_AUTHORIZATION, ITEM_EXIT, ITEM_COUNT };
+
+static const char *const items[ITEM_COUNT] = {
+    "Open door",
+    "Item 2",
+    "Authorization",
+    "Exit",
+};
+
 static void menu_render(uint8_t selected, uint32_t tenths_left) {
-    printf("\033[2J\033[H");
-    printf("\nAdmin panel\n\n");
+    ui_clear();
+    ui_title("Admin panel");
 
     if (door_is_open()) {
         printf(
@@ -26,15 +47,11 @@ static void menu_render(uint8_t selected, uint32_t tenths_left) {
         printf("Door: CLOSED\n\n");
     }
 
-    for (uint8_t i = 0; i < item_count; i++) {
-        if (i == selected) {
-            printf(BG BLACK " > %-20s " RESET "\n", items[i]);
-        } else {
-            printf("   %s\n", items[i]);
-        }
+    for (uint8_t i = 0; i < ITEM_COUNT; i++) {
+        ui_item(items[i], i == selected);
     }
 
-    fflush(stdout);
+    ui_flush();
 }
 
 static Screen menu_run(void) {
@@ -45,25 +62,30 @@ static Screen menu_run(void) {
 
     for (;;) {
         Input input = input_poll();
-        door_update();
 
         bool dirty = false;
 
         switch (input) {
             case INPUT_UP:
-                selected = (selected + item_count - 1) % item_count;
+                selected = (uint8_t)((selected + ITEM_COUNT - 1) % ITEM_COUNT);
                 dirty = true;
                 break;
             case INPUT_DOWN:
-                selected = (selected + 1) % item_count;
+                selected = (uint8_t)((selected + 1) % ITEM_COUNT);
                 dirty = true;
                 break;
             case INPUT_SELECT:
-                if (selected == 0) {
-                    door_open();
-                    dirty = true;
-                } else if (selected == item_count - 1) {
-                    return SCREEN_DONE;
+                switch (selected) {
+                    case ITEM_OPEN_DOOR:
+                        door_open();
+                        dirty = true;
+                        break;
+                    case ITEM_AUTHORIZATION:
+                        return SCREEN_AUTH;
+                    case ITEM_EXIT:
+                        return SCREEN_DONE;
+                    default:
+                        break;
                 }
                 break;
             case INPUT_QUIT:

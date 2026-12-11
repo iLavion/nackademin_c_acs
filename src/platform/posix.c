@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 
-#include <input.h>
-#include <platform.h>
+#include <app.h>
 #include <stdio.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <uuid/uuid.h>
 
 static struct termios original;
 
@@ -38,52 +38,57 @@ void platform_cursor_show(void) {
     fflush(stdout);
 }
 
-Input input_poll(void) {
-    char key;
-    if (read(STDIN_FILENO, &key, 1) != 1) {
-        return INPUT_NONE;
+void platform_uuid(char out[37]) {
+    uuid_t id;
+    uuid_generate_random(id);
+    uuid_unparse_lower(id, out);
+}
+
+InputKey input_read_key(void) {
+    InputKey key = {.type = INPUT_KEY_NONE, .ch = '\0'};
+    char     ch;
+
+    if (read(STDIN_FILENO, &ch, 1) != 1) {
+        return key;
     }
-    if (key == '\033') {
+
+    if (ch == '\033') {
         char sequence;
         if (read(STDIN_FILENO, &sequence, 1) != 1 || sequence != '[') {
-            return INPUT_NONE;
+            key.type = INPUT_KEY_ESCAPE;
+            return key;
         }
-        if (read(STDIN_FILENO, &key, 1) != 1) {
-            return INPUT_NONE;
+        if (read(STDIN_FILENO, &ch, 1) != 1) {
+            key.type = INPUT_KEY_ESCAPE;
+            return key;
         }
-        switch (key) {
+        switch (ch) {
             case 'A':
-                return INPUT_UP;
+                key.type = INPUT_KEY_UP;
+                break;
             case 'B':
-                return INPUT_DOWN;
+                key.type = INPUT_KEY_DOWN;
+                break;
             case 'C':
-                return INPUT_RIGHT;
+                key.type = INPUT_KEY_RIGHT;
+                break;
             case 'D':
-                return INPUT_LEFT;
+                key.type = INPUT_KEY_LEFT;
+                break;
+            default:
+                break;
         }
+        return key;
+    }
 
-        return INPUT_NONE;
+    if (ch == '\r' || ch == '\n') {
+        key.type = INPUT_KEY_ENTER;
+    } else if (ch == 127 || ch == 8) {
+        key.type = INPUT_KEY_BACKSPACE;
+    } else {
+        key.type = INPUT_KEY_CHAR;
+        key.ch = ch;
     }
-    switch (key) {
-        case 'w':
-        case 'W':
-            return INPUT_UP;
-        case 's':
-        case 'S':
-            return INPUT_DOWN;
-        case 'd':
-        case 'D':
-            return INPUT_RIGHT;
-        case 'a':
-        case 'A':
-            return INPUT_LEFT;
-        case '\n':
-        case '\r':
-        case ' ':
-            return INPUT_SELECT;
-        case 'q':
-        case 'Q':
-            return INPUT_QUIT;
-    }
-    return INPUT_NONE;
+
+    return key;
 }

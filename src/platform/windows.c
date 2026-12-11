@@ -1,5 +1,5 @@
-#include <input.h>
-#include <platform.h>
+#include <app.h>
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
+#include <rpc.h>
 #include <windows.h>
 
 #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
@@ -95,6 +96,22 @@ void platform_cursor_show(void) {
     cursor_saved = false;
 }
 
+void platform_uuid(char out[37]) {
+    UUID     uuid;
+    RPC_CSTR text = NULL;
+
+    if (UuidCreate(&uuid) != RPC_S_OK || UuidToStringA(&uuid, &text) != RPC_S_OK) {
+        out[0] = '\0';
+        return;
+    }
+
+    for (int i = 0; i < 36; i++) {
+        out[i] = (char)tolower((unsigned char)text[i]);
+    }
+    out[36] = '\0';
+    RpcStringFreeA(&text);
+}
+
 static bool read_key(KEY_EVENT_RECORD *key) {
     HANDLE       handle = input_handle();
     INPUT_RECORD record;
@@ -117,36 +134,45 @@ static bool read_key(KEY_EVENT_RECORD *key) {
     }
 }
 
-Input input_poll(void) {
-    KEY_EVENT_RECORD key;
+InputKey input_read_key(void) {
+    InputKey         key = {.type = INPUT_KEY_NONE, .ch = '\0'};
+    KEY_EVENT_RECORD event;
 
-    if (!read_key(&key)) {
-        return INPUT_NONE;
+    if (!read_key(&event)) {
+        return key;
     }
 
-    switch (key.wVirtualKeyCode) {
-        case 'W':
-            return INPUT_UP;
-        case 'S':
-            return INPUT_DOWN;
-        case 'A':
-            return INPUT_LEFT;
-        case 'D':
-            return INPUT_RIGHT;
+    switch (event.wVirtualKeyCode) {
         case VK_UP:
-            return INPUT_UP;
+            key.type = INPUT_KEY_UP;
+            return key;
         case VK_DOWN:
-            return INPUT_DOWN;
+            key.type = INPUT_KEY_DOWN;
+            return key;
         case VK_LEFT:
-            return INPUT_LEFT;
+            key.type = INPUT_KEY_LEFT;
+            return key;
         case VK_RIGHT:
-            return INPUT_RIGHT;
+            key.type = INPUT_KEY_RIGHT;
+            return key;
         case VK_RETURN:
-        case VK_SPACE:
-            return INPUT_SELECT;
-        case 'Q':
-            return INPUT_QUIT;
+            key.type = INPUT_KEY_ENTER;
+            return key;
+        case VK_BACK:
+            key.type = INPUT_KEY_BACKSPACE;
+            return key;
+        case VK_ESCAPE:
+            key.type = INPUT_KEY_ESCAPE;
+            return key;
+        default:
+            break;
     }
 
-    return INPUT_NONE;
+    WCHAR wc = event.uChar.UnicodeChar;
+    if (wc >= 32 && wc < 127) {
+        key.type = INPUT_KEY_CHAR;
+        key.ch = (char)wc;
+    }
+
+    return key;
 }
