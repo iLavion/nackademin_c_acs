@@ -2,6 +2,7 @@
 
 #include <app.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <termios.h>
@@ -9,7 +10,9 @@
 #include <unistd.h>
 #include <uuid/uuid.h>
 
-static struct termios original;
+struct InputState {
+    struct termios original;
+};
 
 uint32_t platform_ticks_ms(void) {
     struct timespec now;
@@ -17,17 +20,37 @@ uint32_t platform_ticks_ms(void) {
     return (uint32_t)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
 }
 
-void input_init(void) {
-    tcgetattr(STDIN_FILENO, &original);
-    struct termios raw = original;
+InputState *input_init(void) {
+    InputState *state = malloc(sizeof(*state));
+    if (state == NULL) {
+        return NULL;
+    }
+
+    if (tcgetattr(STDIN_FILENO, &state->original) != 0) {
+        free(state);
+        return NULL;
+    }
+
+    struct termios raw = state->original;
     raw.c_lflag &= ~(ICANON | ECHO);
     raw.c_cc[VMIN] = 0;
     raw.c_cc[VTIME] = 1;
-    tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0) {
+        free(state);
+        return NULL;
+    }
+
+    return state;
 }
 
-void input_shutdown(void) {
-    tcsetattr(STDIN_FILENO, TCSANOW, &original);
+void input_shutdown(InputState *state) {
+    if (state == NULL) {
+        return;
+    }
+
+    tcsetattr(STDIN_FILENO, TCSANOW, &state->original);
+    free(state);
 }
 
 void platform_cursor_hide(void) {

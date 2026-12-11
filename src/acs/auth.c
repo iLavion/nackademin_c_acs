@@ -1,197 +1,100 @@
 #include <app.h>
-#include <cjson/cJSON.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
 
-#define CARD_ID_LEN 37
-#define CARD_NAME_LEN 64
-#define CARD_DATE_LEN 20
-#define MAX_CARDS 32
-
-typedef struct {
-    char id[CARD_ID_LEN];
-    char name[CARD_NAME_LEN];
-    char created_at[CARD_DATE_LEN];
-} Card;
-
-static Card   cards[MAX_CARDS];
-static size_t card_count = 0;
-
-static void cards_path(char *out, size_t size) {
-#ifdef NDEBUG
-    char dir[900];
-    platform_exec_dir(dir, sizeof(dir));
-    snprintf(out, size, "%s/cards.json", dir);
-#else
-    snprintf(out, size, ".tmp/cards.json");
-#endif
-}
-
-static void cards_load(void) {
-    char path[1024];
-    cards_path(path, sizeof(path));
-
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) {
-        return;
-    }
-
-    fseek(file, 0, SEEK_END);
-    long length = ftell(file);
-    rewind(file);
-
-    if (length <= 0) {
-        fclose(file);
-        return;
-    }
-
-    char *data = malloc((size_t)length + 1);
-    if (data == NULL) {
-        fclose(file);
-        return;
-    }
-
-    size_t read = fread(data, 1, (size_t)length, file);
-    fclose(file);
-    data[read] = '\0';
-
-    cJSON *root = cJSON_Parse(data);
-    free(data);
-    if (root == NULL) {
-        return;
-    }
-
-    card_count = 0;
-    cJSON *item = NULL;
-    cJSON_ArrayForEach(item, root) {
-        cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
-        cJSON *name = cJSON_GetObjectItemCaseSensitive(item, "name");
-        cJSON *created = cJSON_GetObjectItemCaseSensitive(item, "created_at");
-
-        if (cJSON_IsString(id) && cJSON_IsString(name) && cJSON_IsString(created)
-            && card_count < MAX_CARDS) {
-            Card *card = &cards[card_count++];
-            snprintf(card->id, CARD_ID_LEN, "%s", id->valuestring);
-            snprintf(card->name, CARD_NAME_LEN, "%s", name->valuestring);
-            snprintf(card->created_at, CARD_DATE_LEN, "%s", created->valuestring);
+static void wait_for_enter(void) {
+    for (;;) {
+        Input input = input_poll();
+        if (input == INPUT_SELECT || input == INPUT_QUIT) {
+            return;
         }
     }
-
-    cJSON_Delete(root);
 }
 
-static void cards_save(void) {
-    char path[1024];
-    cards_path(path, sizeof(path));
-
-#ifndef NDEBUG
-    platform_make_dir(".tmp");
-#endif
-
-    cJSON *root = cJSON_CreateArray();
-    if (root == NULL) {
+static void print_cards(const CardRegistry *cards) {
+    if (cards->count == 0) {
+        printf("No cards.\n\n");
         return;
     }
 
-    for (size_t i = 0; i < card_count; i++) {
-        cJSON *item = cJSON_CreateObject();
-        if (item == NULL) {
-            continue;
-        }
-        cJSON_AddStringToObject(item, "id", cards[i].id);
-        cJSON_AddStringToObject(item, "name", cards[i].name);
-        cJSON_AddStringToObject(item, "created_at", cards[i].created_at);
-        cJSON_AddItemToArray(root, item);
+    for (size_t i = 0; i < cards->count; i++) {
+        const Card *card = &cards->items[i];
+        printf(
+            "  - %s | %s | %s | %s\n",
+            card->id,
+            card->name,
+            card->authorized ? "authorized" : "not authorized",
+            card->created_at
+        );
     }
-
-    char *text = cJSON_Print(root);
-    cJSON_Delete(root);
-    if (text == NULL) {
-        return;
-    }
-
-    FILE *file = fopen(path, "wb");
-    if (file != NULL) {
-        fputs(text, file);
-        fclose(file);
-    }
-
-    cJSON_free(text);
+    printf("\n");
 }
 
-void cards_init(void) {
-    cards_load();
-}
+enum { AUTH_CREATE, AUTH_CHANGE, AUTH_REMOVE, AUTH_BACK, AUTH_COUNT };
 
-static void make_timestamp(char out[CARD_DATE_LEN]) {
-    time_t     now = time(NULL);
-    struct tm *tm = localtime(&now);
+static const char *const auth_items[AUTH_COUNT] = {
+    "Create new card",
+    "Change authorization",
+    "Remove card",
+    "Go back",
+};
 
-    if (tm == NULL || strftime(out, CARD_DATE_LEN, "%Y-%m-%d %H:%M:%S", tm) == 0) {
-        snprintf(out, CARD_DATE_LEN, "1970-01-01 00:00:00");
-    }
-}
+static void auth_render(const CardRegistry *cards, uint8_t selected) {
+    ui_clear();
+    ui_title("Authorization");
+    print_cards(cards);
 
-static const Card *card_at(size_t index) {
-    return index < card_count ? &cards[index] : NULL;
-}
-
-static void card_add(const char *name) {
-    if (card_count >= MAX_CARDS) {
-        return;
+    for (uint8_t i = 0; i < AUTH_COUNT; i++) {
+        ui_item(auth_items[i], i == selected);
     }
 
-    Card *card = &cards[card_count++];
-    platform_uuid(card->id);
-    snprintf(card->name, CARD_NAME_LEN, "%s", name);
-    make_timestamp(card->created_at);
-    cards_save();
+    ui_flush();
 }
 
-static void card_remove(size_t index) {
-    if (index >= card_count) {
-        return;
-    }
-
-    for (size_t i = index; i + 1 < card_count; i++) {
-        cards[i] = cards[i + 1];
-    }
-    card_count--;
-    cards_save();
-}
-
-static void card_create_screen(void) {
+static void card_create_screen(CardRegistry *cards) {
     char name[CARD_NAME_LEN] = {0};
 
     ui_clear();
     ui_title("Create new card");
-    printf("Type a name, then press Enter (Esc to go back).\n\n");
-    printf("Name: ");
+    printf("Card name: ");
     ui_flush();
 
-    if (input_line(name, sizeof(name)) && name[0] != '\0') {
-        card_add(name);
+    if (!input_line(name, sizeof(name)) || name[0] == '\0') {
+        return;
+    }
+
+    if (!cards_add(cards, name)) {
+        printf(RED "\nCould not add the card.\n" RESET);
+        printf("Press Enter to go back.\n");
+        ui_flush();
+        wait_for_enter();
     }
 }
 
-static void card_remove_screen(void) {
+static void card_change_auth_screen(CardRegistry *cards) {
     uint8_t selected = 0;
     bool    dirty = true;
 
     for (;;) {
-        size_t count = card_count;
+        size_t count = cards->count;
 
         if (dirty) {
             ui_clear();
-            ui_title("Remove card");
+            ui_title("Change authorization");
 
             if (count == 0) {
-                printf("No cards to remove.\n\n");
+                printf("No cards.\n\n");
             } else {
                 for (size_t i = 0; i < count; i++) {
-                    ui_item(card_at(i)->name, selected == i);
+                    char label[CARD_ID_LEN + CARD_NAME_LEN + 32];
+                    snprintf(
+                        label,
+                        sizeof(label),
+                        "%s | %s [%s]",
+                        cards->items[i].id,
+                        cards->items[i].name,
+                        cards->items[i].authorized ? "authorized" : "not authorized"
+                    );
+                    ui_item(label, selected == i);
                 }
                 printf("\n");
             }
@@ -214,7 +117,67 @@ static void card_remove_screen(void) {
                 break;
             case INPUT_SELECT:
                 if (selected < count) {
-                    card_remove(selected);
+                    cards_set_authorized(cards, selected, !cards->items[selected].authorized);
+                    dirty = true;
+                } else {
+                    return;
+                }
+                break;
+            case INPUT_QUIT:
+                return;
+            default:
+                break;
+        }
+    }
+}
+
+static void card_remove_screen(CardRegistry *cards) {
+    uint8_t selected = 0;
+    bool    dirty = true;
+
+    for (;;) {
+        size_t count = cards->count;
+
+        if (dirty) {
+            ui_clear();
+            ui_title("Remove card");
+
+            if (count == 0) {
+                printf("No cards to remove.\n\n");
+            } else {
+                for (size_t i = 0; i < count; i++) {
+                    char label[CARD_ID_LEN + CARD_NAME_LEN + 8];
+                    snprintf(
+                        label,
+                        sizeof(label),
+                        "%s | %s",
+                        cards->items[i].id,
+                        cards->items[i].name
+                    );
+                    ui_item(label, selected == i);
+                }
+                printf("\n");
+            }
+
+            ui_item("Go back", selected == count);
+            ui_flush();
+            dirty = false;
+        }
+
+        uint8_t item_count = (uint8_t)(count + 1);
+
+        switch (input_poll()) {
+            case INPUT_UP:
+                selected = (uint8_t)((selected + item_count - 1) % item_count);
+                dirty = true;
+                break;
+            case INPUT_DOWN:
+                selected = (uint8_t)((selected + 1) % item_count);
+                dirty = true;
+                break;
+            case INPUT_SELECT:
+                if (selected < count) {
+                    cards_remove(cards, selected);
                     if (count == 1) {
                         selected = 0;
                     } else if (selected >= count - 1) {
@@ -233,79 +196,45 @@ static void card_remove_screen(void) {
     }
 }
 
-static bool card_exists(const char *query) {
-    for (size_t i = 0; i < card_count; i++) {
-        if (strcmp(cards[i].name, query) == 0 || strcmp(cards[i].id, query) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void card_test_screen(void) {
+void card_test_screen(CardRegistry *cards) {
     char query[CARD_NAME_LEN] = {0};
 
     ui_clear();
-    ui_title("Fake Test Card Scan");
-    printf("Card name or ID: ");
+    ui_title("Simulate card scan");
+    printf("Card number or name: ");
     ui_flush();
 
     if (!input_line(query, sizeof(query)) || query[0] == '\0') {
         return;
     }
 
-    bool authorized = card_exists(query);
+    Card *card = cards_find(cards, query);
 
     ui_clear();
-    ui_title("Fake Test Card Scan");
+    ui_title("Simulate card scan");
     printf("> %s\n\n", query);
-    printf("%s card\n", authorized ? "Access granted" : "Access denied");
+
+    if (card == NULL) {
+        printf(RED "Access denied: unknown card.\n" RESET);
+    } else if (card->authorized) {
+        printf(GREEN "Access granted: card is authorized.\n" RESET);
+    } else {
+        printf(RED "Access denied: card is not authorized.\n" RESET);
+    }
+
     printf("\nPress Enter to go back.\n");
     ui_flush();
 
-    for (;;) {
-        Input input = input_poll();
-        if (input == INPUT_SELECT || input == INPUT_QUIT) {
-            return;
-        }
-    }
+    wait_for_enter();
 }
 
-enum { AUTH_CREATE, AUTH_REMOVE, AUTH_BACK, AUTH_COUNT };
-
-static const char *const auth_items[AUTH_COUNT] = {
-    "Create new card",
-    "Remove card",
-    "Go back",
-};
-
-static void auth_render(uint8_t selected) {
-    ui_clear();
-    ui_title("Authorization");
-
-    if (card_count == 0) {
-        printf("No cards.\n\n");
-    } else {
-        for (size_t i = 0; i < card_count; i++) {
-            printf("  - %s | %s | %s\n", card_at(i)->id, card_at(i)->name, card_at(i)->created_at);
-        }
-        printf("\n");
-    }
-
-    for (uint8_t i = 0; i < AUTH_COUNT; i++) {
-        ui_item(auth_items[i], i == selected);
-    }
-
-    ui_flush();
-}
-
-static Screen auth_run(void) {
+Screen auth_run(CardRegistry *cards) {
     uint8_t selected = 0;
     bool    dirty = true;
 
     for (;;) {
         if (dirty) {
-            auth_render(selected);
+            auth_render(cards, selected);
             dirty = false;
         }
 
@@ -319,14 +248,24 @@ static Screen auth_run(void) {
                 dirty = true;
                 break;
             case INPUT_SELECT:
-                if (selected == AUTH_CREATE) {
-                    card_create_screen();
-                } else if (selected == AUTH_REMOVE) {
-                    card_remove_screen();
-                } else {
-                    return SCREEN_MENU;
+                switch (selected) {
+                    case AUTH_CREATE:
+                        card_create_screen(cards);
+                        dirty = true;
+                        break;
+                    case AUTH_CHANGE:
+                        card_change_auth_screen(cards);
+                        dirty = true;
+                        break;
+                    case AUTH_REMOVE:
+                        card_remove_screen(cards);
+                        dirty = true;
+                        break;
+                    case AUTH_BACK:
+                        return SCREEN_MENU;
+                    default:
+                        break;
                 }
-                dirty = true;
                 break;
             case INPUT_QUIT:
                 return SCREEN_MENU;
@@ -335,5 +274,3 @@ static Screen auth_run(void) {
         }
     }
 }
-
-ScreenHandler auth = {.run = auth_run};

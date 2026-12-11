@@ -7,19 +7,14 @@
 #define RESET "\033[0m"
 #define BG "\033[47m"
 #define BLACK "\033[30m"
+#define GREEN "\033[32m"
+#define RED "\033[31m"
 
 typedef enum {
     SCREEN_MENU,
     SCREEN_AUTH,
     SCREEN_DONE,
 } Screen;
-
-typedef struct {
-    Screen (*run)(void);
-} ScreenHandler;
-
-extern ScreenHandler menu;
-extern ScreenHandler auth;
 
 typedef enum {
     INPUT_NONE,
@@ -48,8 +43,10 @@ typedef struct {
     char         ch;
 } InputKey;
 
-void input_init(void);
-void input_shutdown(void);
+typedef struct InputState InputState;
+
+InputState *input_init(void);
+void input_shutdown(InputState *state);
 Input input_poll(void);
 InputKey input_read_key(void);
 bool input_line(char *buffer, size_t size);
@@ -66,5 +63,35 @@ void ui_title(const char *title);
 void ui_item(const char *label, bool selected);
 void ui_flush(void);
 
-void card_test_screen(void);
-void cards_init(void);
+#define CARD_ID_LEN 37
+#define CARD_NAME_LEN 64
+#define CARD_DATE_LEN 20
+
+typedef struct {
+    char id[CARD_ID_LEN];
+    char name[CARD_NAME_LEN];
+    char created_at[CARD_DATE_LEN];
+    bool authorized;
+} Card;
+
+typedef struct {
+    Card  *items;
+    size_t count;
+    size_t capacity;
+} CardRegistry;
+
+bool cards_init(CardRegistry *registry);
+void cards_free(CardRegistry *registry);
+bool cards_add(CardRegistry *registry, const char *name);
+bool cards_remove(CardRegistry *registry, size_t index);
+bool cards_set_authorized(CardRegistry *registry, size_t index, bool authorized);
+Card *cards_find(CardRegistry *registry, const char *query);
+
+typedef struct {
+    bool     opened;
+    uint32_t opened_at;
+} Door;
+
+Screen menu_run(Door *door, CardRegistry *cards);
+Screen auth_run(CardRegistry *cards);
+void card_test_screen(CardRegistry *cards);

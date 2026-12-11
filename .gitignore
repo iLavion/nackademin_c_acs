@@ -2,5 +2,9 @@
 .xmake/
 build/
 
+# Build artifacts
+*.o
+cards.json
+
 # MacOS Cache
 .DS_Store
