@@ -71,19 +71,19 @@ xmake run
 ## Project structure
 
 ```
-    📁 include
-    └── 🇭 app.h
-    📁 src
-    ├── 📁 acs
-    │   ├── 🇨 auth.c
-    │   ├── 🇨 cards.c
-    │   └── 🇨 menu.c
-    ├── 📁 core
-    │   ├── 🇨 input.c
-    │   └── 🇨 ui.c
-    ├── 🇨 main.c
-    └── 📁 platform
-        └── 🇨 posix.c
+    include
+    └── app.h
+    src
+    ├── acs
+    │   ├── auth.c
+    │   ├── cards.c
+    │   └── menu.c
+    ├── core
+    │   ├── input.c
+    │   └── ui.c
+    ├── main.c
+    └── platform
+        └── posix.c
 ```
 
 ## Testing
