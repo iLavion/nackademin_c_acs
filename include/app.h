@@ -63,3 +63,5 @@ void ui_clear(void);
 void ui_title(const char *title);
 void ui_item(const char *label, bool selected);
 void ui_flush(void);
+
+void card_test_screen(void);

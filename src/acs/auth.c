@@ -1,5 +1,6 @@
 #include <app.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #define CARD_ID_LEN 37
@@ -118,6 +119,44 @@ static void card_remove_screen(void) {
                 return;
             default:
                 break;
+        }
+    }
+}
+
+static bool card_exists(const char *query) {
+    for (size_t i = 0; i < card_count; i++) {
+        if (strcmp(cards[i].name, query) == 0 || strcmp(cards[i].id, query) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void card_test_screen(void) {
+    char query[CARD_NAME_LEN] = {0};
+
+    ui_clear();
+    ui_title("Fake Test Card Scan");
+    printf("Card name or ID: ");
+    ui_flush();
+
+    if (!input_line(query, sizeof(query)) || query[0] == '\0') {
+        return;
+    }
+
+    bool authorized = card_exists(query);
+
+    ui_clear();
+    ui_title("Fake Test Card Scan");
+    printf("> %s\n\n", query);
+    printf("%s card\n", authorized ? "Access granted" : "Access denied");
+    printf("\nPress Enter to go back.\n");
+    ui_flush();
+
+    for (;;) {
+        Input input = input_poll();
+        if (input == INPUT_SELECT || input == INPUT_QUIT) {
+            return;
         }
     }
 }

@@ -24,12 +24,12 @@ static uint32_t door_tenths_left(void) {
     return elapsed >= DOOR_OPEN_MS ? 0 : (DOOR_OPEN_MS - elapsed + 99u) / 100u;
 }
 
-enum { ITEM_OPEN_DOOR, ITEM_2, ITEM_AUTHORIZATION, ITEM_EXIT, ITEM_COUNT };
+enum { ITEM_OPEN_DOOR, ITEM_AUTHORIZATION, ITEM_TEST, ITEM_EXIT, ITEM_COUNT };
 
 static const char *const items[ITEM_COUNT] = {
     "Open door",
-    "Item 2",
     "Authorization",
+    "Test",
     "Exit",
 };
 
@@ -82,6 +82,10 @@ static Screen menu_run(void) {
                         break;
                     case ITEM_AUTHORIZATION:
                         return SCREEN_AUTH;
+                    case ITEM_TEST:
+                        card_test_screen();
+                        dirty = true;
+                        break;
                     case ITEM_EXIT:
                         return SCREEN_DONE;
                     default:
