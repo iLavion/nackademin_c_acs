@@ -99,6 +99,8 @@ xmake run
 | 7   | Exit the program               | Terminal and cursor are restored, would be annoying otherwise |
 | 8   | Break a card in `cards.json`   | Menu warns & authorization lets you remove the malformed card |
 
+Also check out the [TEST.md](./TEST.md) for the iterative process of testing and solving a bunch of stuff i had to do
+
 ## Repository
 
 https://github.com/iLavion/nackademin_c_acs
