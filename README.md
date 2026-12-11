@@ -4,14 +4,14 @@ Terminal-based admin tool for a small door access system ig.
 
 ## Features
 
-| Name               | Description                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------ |
-| Open door          | Door opens with a 5 second timer & a countdown                                             |
-| List cards         | Auth screen showcases the cards                                                            |
-| Add/Remove cards   | Auth screen can add or remove cards                                                        |
-| Grant/revoke cards | Cards can be granted or revoked authorization without a full deletion                      |
-| Card scan sim      | Simple way to test a cards authorization or existence                                      |
-| Card persistency   | Cards are stored as `cards.json` and restored on startup (its in the build/release folder) |
+| Name               | Description                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| Open door          | Door opens with a 5 second timer & a countdown (3 seconds didnt look good imo and its quite short) |
+| List cards         | Auth screen showcases the cards                                                                    |
+| Add/Remove cards   | Auth screen can add or remove cards                                                                |
+| Grant/revoke cards | Cards can be granted or revoked authorization without a full deletion                              |
+| Card scan sim      | Simple way to test a cards authorization or existence                                              |
+| Card persistency   | Cards are stored as `cards.json` and restored on startup (its in the build/release folder)         |
 
 ## Requirements
 
