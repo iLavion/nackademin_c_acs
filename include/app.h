@@ -72,12 +72,15 @@ typedef struct {
     char name[CARD_NAME_LEN];
     char created_at[CARD_DATE_LEN];
     bool authorized;
+    bool malformed;
 } Card;
 
 typedef struct {
     Card  *items;
     size_t count;
     size_t capacity;
+    size_t malformed_count;
+    bool   load_failed;
 } CardRegistry;
 
 bool cards_init(CardRegistry *registry);

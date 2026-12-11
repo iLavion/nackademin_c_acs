@@ -23,16 +23,24 @@ static uint32_t door_tenths_left(const Door *door) {
 
 enum { ITEM_OPEN_DOOR, ITEM_AUTHORIZATION, ITEM_SCAN, ITEM_EXIT, ITEM_COUNT };
 
-static const char *const items[ITEM_COUNT] = {
-    "Open door",
-    "Authorization",
-    "Simulate scan",
-    "Exit",
-};
+static void
+menu_render(const Door *door, const CardRegistry *cards, size_t selected, uint32_t tenths_left) {
+    const char *const items[ITEM_COUNT] = {
+        "Open door",
+        "Authorization",
+        "Simulate scan",
+        "Exit",
+    };
 
-static void menu_render(const Door *door, uint8_t selected, uint32_t tenths_left) {
     ui_clear();
     ui_title("Admin panel");
+
+    if (cards->load_failed) {
+        printf(RED "Could not read cards.json sooo starting with a new empty registry\n\n" RESET);
+    }
+    if (cards->malformed_count > 0) {
+        printf(RED "Malformed card entries found: %zu\n\n" RESET, cards->malformed_count);
+    }
 
     if (door_is_open(door)) {
         printf(
@@ -44,7 +52,7 @@ static void menu_render(const Door *door, uint8_t selected, uint32_t tenths_left
         printf(RED "Door: CLOSED\n\n" RESET);
     }
 
-    for (uint8_t i = 0; i < ITEM_COUNT; i++) {
+    for (size_t i = 0; i < ITEM_COUNT; i++) {
         ui_item(items[i], i == selected);
     }
 
@@ -52,10 +60,10 @@ static void menu_render(const Door *door, uint8_t selected, uint32_t tenths_left
 }
 
 Screen menu_run(Door *door, CardRegistry *cards) {
-    uint8_t  selected = 0;
+    size_t   selected = 0;
     uint32_t shown_tenths = door_tenths_left(door);
 
-    menu_render(door, selected, shown_tenths);
+    menu_render(door, cards, selected, shown_tenths);
 
     for (;;) {
         Input input = input_poll();
@@ -64,11 +72,11 @@ Screen menu_run(Door *door, CardRegistry *cards) {
 
         switch (input) {
             case INPUT_UP:
-                selected = (uint8_t)((selected + ITEM_COUNT - 1) % ITEM_COUNT);
+                selected = (selected + ITEM_COUNT - 1) % ITEM_COUNT;
                 dirty = true;
                 break;
             case INPUT_DOWN:
-                selected = (uint8_t)((selected + 1) % ITEM_COUNT);
+                selected = (selected + 1) % ITEM_COUNT;
                 dirty = true;
                 break;
             case INPUT_SELECT:
@@ -102,7 +110,7 @@ Screen menu_run(Door *door, CardRegistry *cards) {
         }
 
         if (dirty) {
-            menu_render(door, selected, tenths_left);
+            menu_render(door, cards, selected, tenths_left);
         }
     }
 }

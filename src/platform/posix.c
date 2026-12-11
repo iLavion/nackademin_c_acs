@@ -70,6 +70,10 @@ void platform_uuid(char out[37]) {
 }
 
 void platform_exec_dir(char *out, size_t size) {
+    if (size == 0) {
+        return;
+    }
+
     ssize_t length = readlink("/proc/self/exe", out, size - 1);
 
     if (length <= 0) {

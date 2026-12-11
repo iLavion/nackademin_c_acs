@@ -29,6 +29,9 @@ static void make_timestamp(char out[CARD_DATE_LEN]) {
 
 static Card *find_by_id(const CardRegistry *registry, const char *id) {
     for (size_t i = 0; i < registry->count; i++) {
+        if (registry->items[i].malformed) {
+            continue;
+        }
         if (strcmp(registry->items[i].id, id) == 0) {
             return &registry->items[i];
         }
@@ -36,24 +39,21 @@ static Card *find_by_id(const CardRegistry *registry, const char *id) {
     return NULL;
 }
 
-static bool grow(CardRegistry *registry) {
-    size_t new_capacity = registry->capacity * 2;
-    Card  *items = realloc(registry->items, new_capacity * sizeof(*items));
+static bool ensure_capacity(CardRegistry *registry) {
+    if (registry->count < registry->capacity) {
+        return true;
+    }
+
+    size_t capacity = registry->capacity * 2;
+    Card  *items = realloc(registry->items, capacity * sizeof(*items));
 
     if (items == NULL) {
         return false;
     }
 
     registry->items = items;
-    registry->capacity = new_capacity;
+    registry->capacity = capacity;
     return true;
-}
-
-static bool ensure_capacity(CardRegistry *registry) {
-    if (registry->count < registry->capacity) {
-        return true;
-    }
-    return grow(registry);
 }
 
 static bool cards_load(CardRegistry *registry) {
@@ -70,6 +70,7 @@ static bool cards_load(CardRegistry *registry) {
     rewind(file);
 
     if (length < 0) {
+        registry->load_failed = true;
         fclose(file);
         return false;
     }
@@ -80,23 +81,31 @@ static bool cards_load(CardRegistry *registry) {
 
     char *data = malloc((size_t)length + 1);
     if (data == NULL) {
+        registry->load_failed = true;
         fclose(file);
         return false;
     }
 
     size_t read = fread(data, 1, (size_t)length, file);
     fclose(file);
+
+    if (read != (size_t)length) {
+        registry->load_failed = true;
+        free(data);
+        return false;
+    }
+
     data[read] = '\0';
 
     cJSON *root = cJSON_Parse(data);
     free(data);
 
     if (root == NULL) {
-        fprintf(stderr, "warning: could not parse %s; starting with an empty registry.\n", path);
+        registry->load_failed = true;
         return false;
     }
     if (!cJSON_IsArray(root)) {
-        fprintf(stderr, "warning: %s does not contain a JSON array.\n", path);
+        registry->load_failed = true;
         cJSON_Delete(root);
         return false;
     }
@@ -108,28 +117,48 @@ static bool cards_load(CardRegistry *registry) {
         cJSON *created = cJSON_GetObjectItemCaseSensitive(item, "created_at");
         cJSON *authorized = cJSON_GetObjectItemCaseSensitive(item, "authorized");
 
+        bool malformed = false;
         if (!cJSON_IsString(id) || !cJSON_IsString(name) || !cJSON_IsString(created)) {
-            continue;
+            malformed = true;
+        } else if (
+            strlen(id->valuestring) >= CARD_ID_LEN || strlen(name->valuestring) >= CARD_NAME_LEN
+            || strlen(created->valuestring) >= CARD_DATE_LEN
+        ) {
+            malformed = true;
+        } else if (find_by_id(registry, id->valuestring) != NULL) {
+            malformed = true;
         }
+
         if (!ensure_capacity(registry)) {
+            registry->load_failed = true;
             cJSON_Delete(root);
             return false;
         }
 
         Card *card = &registry->items[registry->count++];
+        if (malformed) {
+            memset(card, 0, sizeof(*card));
+            card->malformed = true;
+            registry->malformed_count++;
+            continue;
+        }
+
         snprintf(card->id, CARD_ID_LEN, "%s", id->valuestring);
         snprintf(card->name, CARD_NAME_LEN, "%s", name->valuestring);
         snprintf(card->created_at, CARD_DATE_LEN, "%s", created->valuestring);
         card->authorized = cJSON_IsTrue(authorized);
+        card->malformed = false;
     }
 
     cJSON_Delete(root);
     return true;
 }
 
-static bool cards_save(const CardRegistry *registry) {
+static bool cards_save(CardRegistry *registry) {
     char path[1024];
+    char temp_path[1032];
     cards_path(path, sizeof(path));
+    snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
 
 #ifndef NDEBUG
     platform_make_dir(".tmp");
@@ -141,6 +170,10 @@ static bool cards_save(const CardRegistry *registry) {
     }
 
     for (size_t i = 0; i < registry->count; i++) {
+        if (registry->items[i].malformed) {
+            continue;
+        }
+
         cJSON *item = cJSON_CreateObject();
         if (item == NULL) {
             cJSON_Delete(root);
@@ -166,30 +199,43 @@ static bool cards_save(const CardRegistry *registry) {
         return false;
     }
 
-    FILE *file = fopen(path, "wb");
-    bool  ok = false;
-    if (file != NULL) {
-        ok = fputs(text, file) >= 0;
-        fclose(file);
+    FILE *file = fopen(temp_path, "wb");
+    if (file == NULL) {
+        cJSON_free(text);
+        return false;
+    }
+
+    bool ok = fputs(text, file) >= 0;
+    if (fclose(file) != 0) {
+        ok = false;
     }
     cJSON_free(text);
 
     if (!ok) {
-        fprintf(stderr, "warning: could not save %s.\n", path);
+        remove(temp_path);
+        return false;
     }
-    return ok;
+
+    if (rename(temp_path, path) != 0) {
+        remove(temp_path);
+        return false;
+    }
+
+    registry->load_failed = false;
+    return true;
 }
 
 bool cards_init(CardRegistry *registry) {
     registry->items = calloc(INITIAL_CAPACITY, sizeof(*registry->items));
+    registry->count = 0;
+    registry->capacity = registry->items == NULL ? 0 : INITIAL_CAPACITY;
+    registry->malformed_count = 0;
+    registry->load_failed = false;
+
     if (registry->items == NULL) {
-        registry->count = 0;
-        registry->capacity = 0;
         return false;
     }
 
-    registry->count = 0;
-    registry->capacity = INITIAL_CAPACITY;
     cards_load(registry);
     return true;
 }
@@ -199,6 +245,8 @@ void cards_free(CardRegistry *registry) {
     registry->items = NULL;
     registry->count = 0;
     registry->capacity = 0;
+    registry->malformed_count = 0;
+    registry->load_failed = false;
 }
 
 bool cards_add(CardRegistry *registry, const char *name) {
@@ -227,7 +275,12 @@ bool cards_add(CardRegistry *registry, const char *name) {
     snprintf(card->name, CARD_NAME_LEN, "%s", name);
     make_timestamp(card->created_at);
     card->authorized = false;
-    cards_save(registry);
+    card->malformed = false;
+
+    if (!cards_save(registry)) {
+        registry->count--;
+        return false;
+    }
     return true;
 }
 
@@ -236,21 +289,45 @@ bool cards_remove(CardRegistry *registry, size_t index) {
         return false;
     }
 
-    for (size_t i = index; i + 1 < registry->count; i++) {
-        registry->items[i] = registry->items[i + 1];
-    }
+    Card   removed = registry->items[index];
+    size_t tail = registry->count - index - 1;
+
+    memmove(
+        &registry->items[index],
+        &registry->items[index + 1],
+        tail * sizeof(registry->items[0])
+    );
     registry->count--;
-    cards_save(registry);
+
+    if (!cards_save(registry)) {
+        memmove(
+            &registry->items[index + 1],
+            &registry->items[index],
+            tail * sizeof(registry->items[0])
+        );
+        registry->items[index] = removed;
+        registry->count++;
+        return false;
+    }
+
+    if (removed.malformed) {
+        registry->malformed_count--;
+    }
     return true;
 }
 
 bool cards_set_authorized(CardRegistry *registry, size_t index, bool authorized) {
-    if (index >= registry->count) {
+    if (index >= registry->count || registry->items[index].malformed) {
         return false;
     }
 
+    bool previous = registry->items[index].authorized;
     registry->items[index].authorized = authorized;
-    cards_save(registry);
+
+    if (!cards_save(registry)) {
+        registry->items[index].authorized = previous;
+        return false;
+    }
     return true;
 }
 
@@ -259,9 +336,13 @@ Card *cards_find(CardRegistry *registry, const char *query) {
         return NULL;
     }
 
+    Card *by_id = find_by_id(registry, query);
+    if (by_id != NULL) {
+        return by_id;
+    }
+
     for (size_t i = 0; i < registry->count; i++) {
-        if (strcmp(registry->items[i].id, query) == 0
-            || strcmp(registry->items[i].name, query) == 0) {
+        if (!registry->items[i].malformed && strcmp(registry->items[i].name, query) == 0) {
             return &registry->items[i];
         }
     }

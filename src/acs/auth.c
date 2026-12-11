@@ -10,14 +10,32 @@ static void wait_for_enter(void) {
     }
 }
 
+static void show_failure(const char *title, const char *message) {
+    ui_clear();
+    ui_title(title);
+    printf(RED "%s\n" RESET, message);
+    printf("\nPress Enter to go back.\n");
+    ui_flush();
+    wait_for_enter();
+}
+
 static void print_cards(const CardRegistry *cards) {
     if (cards->count == 0) {
         printf("No cards.\n\n");
         return;
     }
 
+    size_t malformed = 0;
+
     for (size_t i = 0; i < cards->count; i++) {
         const Card *card = &cards->items[i];
+
+        if (card->malformed) {
+            malformed++;
+            printf("  - " RED "[malformed card #%zu]" RESET "\n", malformed);
+            continue;
+        }
+
         printf(
             "  - %s | %s | %s | %s\n",
             card->id,
@@ -31,19 +49,19 @@ static void print_cards(const CardRegistry *cards) {
 
 enum { AUTH_CREATE, AUTH_CHANGE, AUTH_REMOVE, AUTH_BACK, AUTH_COUNT };
 
-static const char *const auth_items[AUTH_COUNT] = {
-    "Create new card",
-    "Change authorization",
-    "Remove card",
-    "Go back",
-};
+static void auth_render(const CardRegistry *cards, size_t selected) {
+    const char *const auth_items[AUTH_COUNT] = {
+        "Create new card",
+        "Change authorization",
+        "Remove card",
+        "Go back",
+    };
 
-static void auth_render(const CardRegistry *cards, uint8_t selected) {
     ui_clear();
     ui_title("Authorization");
     print_cards(cards);
 
-    for (uint8_t i = 0; i < AUTH_COUNT; i++) {
+    for (size_t i = 0; i < AUTH_COUNT; i++) {
         ui_item(auth_items[i], i == selected);
     }
 
@@ -63,28 +81,58 @@ static void card_create_screen(CardRegistry *cards) {
     }
 
     if (!cards_add(cards, name)) {
-        printf(RED "\nCould not add the card.\n" RESET);
-        printf("Press Enter to go back.\n");
-        ui_flush();
-        wait_for_enter();
+        show_failure("Create new card", "Could not add the card.");
     }
 }
 
+static size_t count_valid(const CardRegistry *cards) {
+    size_t total = 0;
+
+    for (size_t i = 0; i < cards->count; i++) {
+        if (!cards->items[i].malformed) {
+            total++;
+        }
+    }
+    return total;
+}
+
+static size_t nth_valid_index(const CardRegistry *cards, size_t n) {
+    size_t seen = 0;
+
+    for (size_t i = 0; i < cards->count; i++) {
+        if (cards->items[i].malformed) {
+            continue;
+        }
+        if (seen == n) {
+            return i;
+        }
+        seen++;
+    }
+    return cards->count;
+}
+
 static void card_change_auth_screen(CardRegistry *cards) {
-    uint8_t selected = 0;
-    bool    dirty = true;
+    size_t selected = 0;
+    bool   dirty = true;
 
     for (;;) {
         size_t count = cards->count;
+        size_t valid = count_valid(cards);
 
         if (dirty) {
             ui_clear();
             ui_title("Change authorization");
 
-            if (count == 0) {
-                printf("No cards.\n\n");
+            if (valid == 0) {
+                printf("No valid cards.\n\n");
             } else {
+                size_t shown = 0;
+
                 for (size_t i = 0; i < count; i++) {
+                    if (cards->items[i].malformed) {
+                        continue;
+                    }
+
                     char label[CARD_ID_LEN + CARD_NAME_LEN + 32];
                     snprintf(
                         label,
@@ -94,30 +142,38 @@ static void card_change_auth_screen(CardRegistry *cards) {
                         cards->items[i].name,
                         cards->items[i].authorized ? "authorized" : "not authorized"
                     );
-                    ui_item(label, selected == i);
+                    ui_item(label, selected == shown);
+                    shown++;
                 }
                 printf("\n");
             }
 
-            ui_item("Go back", selected == count);
+            ui_item("Go back", selected == valid);
             ui_flush();
             dirty = false;
         }
 
-        uint8_t item_count = (uint8_t)(count + 1);
+        size_t item_count = valid + 1;
 
         switch (input_poll()) {
             case INPUT_UP:
-                selected = (uint8_t)((selected + item_count - 1) % item_count);
+                selected = (selected + item_count - 1) % item_count;
                 dirty = true;
                 break;
             case INPUT_DOWN:
-                selected = (uint8_t)((selected + 1) % item_count);
+                selected = (selected + 1) % item_count;
                 dirty = true;
                 break;
             case INPUT_SELECT:
-                if (selected < count) {
-                    cards_set_authorized(cards, selected, !cards->items[selected].authorized);
+                if (selected < valid) {
+                    size_t index = nth_valid_index(cards, selected);
+                    if (index >= cards->count) {
+                        return;
+                    }
+                    bool authorized = !cards->items[index].authorized;
+                    if (!cards_set_authorized(cards, index, authorized)) {
+                        show_failure("Change authorization", "Could not save the card.");
+                    }
                     dirty = true;
                 } else {
                     return;
@@ -132,8 +188,8 @@ static void card_change_auth_screen(CardRegistry *cards) {
 }
 
 static void card_remove_screen(CardRegistry *cards) {
-    uint8_t selected = 0;
-    bool    dirty = true;
+    size_t selected = 0;
+    bool   dirty = true;
 
     for (;;) {
         size_t count = cards->count;
@@ -145,15 +201,22 @@ static void card_remove_screen(CardRegistry *cards) {
             if (count == 0) {
                 printf("No cards to remove.\n\n");
             } else {
+                size_t malformed = 0;
+
                 for (size_t i = 0; i < count; i++) {
-                    char label[CARD_ID_LEN + CARD_NAME_LEN + 8];
-                    snprintf(
-                        label,
-                        sizeof(label),
-                        "%s | %s",
-                        cards->items[i].id,
-                        cards->items[i].name
-                    );
+                    char label[CARD_ID_LEN + CARD_NAME_LEN + 32];
+
+                    if (cards->items[i].malformed) {
+                        snprintf(label, sizeof(label), "[malformed card #%zu]", ++malformed);
+                    } else {
+                        snprintf(
+                            label,
+                            sizeof(label),
+                            "%s | %s",
+                            cards->items[i].id,
+                            cards->items[i].name
+                        );
+                    }
                     ui_item(label, selected == i);
                 }
                 printf("\n");
@@ -164,24 +227,25 @@ static void card_remove_screen(CardRegistry *cards) {
             dirty = false;
         }
 
-        uint8_t item_count = (uint8_t)(count + 1);
+        size_t item_count = count + 1;
 
         switch (input_poll()) {
             case INPUT_UP:
-                selected = (uint8_t)((selected + item_count - 1) % item_count);
+                selected = (selected + item_count - 1) % item_count;
                 dirty = true;
                 break;
             case INPUT_DOWN:
-                selected = (uint8_t)((selected + 1) % item_count);
+                selected = (selected + 1) % item_count;
                 dirty = true;
                 break;
             case INPUT_SELECT:
                 if (selected < count) {
-                    cards_remove(cards, selected);
-                    if (count == 1) {
+                    if (!cards_remove(cards, selected)) {
+                        show_failure("Remove card", "Could not save the card removal.");
+                    } else if (count == 1) {
                         selected = 0;
                     } else if (selected >= count - 1) {
-                        selected = (uint8_t)(count - 2);
+                        selected = count - 2;
                     }
                     dirty = true;
                 } else {
@@ -229,8 +293,8 @@ void card_test_screen(CardRegistry *cards) {
 }
 
 Screen auth_run(CardRegistry *cards) {
-    uint8_t selected = 0;
-    bool    dirty = true;
+    size_t selected = 0;
+    bool   dirty = true;
 
     for (;;) {
         if (dirty) {
@@ -240,11 +304,11 @@ Screen auth_run(CardRegistry *cards) {
 
         switch (input_poll()) {
             case INPUT_UP:
-                selected = (uint8_t)((selected + AUTH_COUNT - 1) % AUTH_COUNT);
+                selected = (selected + AUTH_COUNT - 1) % AUTH_COUNT;
                 dirty = true;
                 break;
             case INPUT_DOWN:
-                selected = (uint8_t)((selected + 1) % AUTH_COUNT);
+                selected = (selected + 1) % AUTH_COUNT;
                 dirty = true;
                 break;
             case INPUT_SELECT:
