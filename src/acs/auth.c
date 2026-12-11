@@ -1,5 +1,7 @@
 #include <app.h>
+#include <cjson/cJSON.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -16,6 +18,112 @@ typedef struct {
 
 static Card   cards[MAX_CARDS];
 static size_t card_count = 0;
+
+static void cards_path(char *out, size_t size) {
+#ifdef NDEBUG
+    char dir[900];
+    platform_exec_dir(dir, sizeof(dir));
+    snprintf(out, size, "%s/cards.json", dir);
+#else
+    snprintf(out, size, ".tmp/cards.json");
+#endif
+}
+
+static void cards_load(void) {
+    char path[1024];
+    cards_path(path, sizeof(path));
+
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return;
+    }
+
+    fseek(file, 0, SEEK_END);
+    long length = ftell(file);
+    rewind(file);
+
+    if (length <= 0) {
+        fclose(file);
+        return;
+    }
+
+    char *data = malloc((size_t)length + 1);
+    if (data == NULL) {
+        fclose(file);
+        return;
+    }
+
+    size_t read = fread(data, 1, (size_t)length, file);
+    fclose(file);
+    data[read] = '\0';
+
+    cJSON *root = cJSON_Parse(data);
+    free(data);
+    if (root == NULL) {
+        return;
+    }
+
+    card_count = 0;
+    cJSON *item = NULL;
+    cJSON_ArrayForEach(item, root) {
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
+        cJSON *name = cJSON_GetObjectItemCaseSensitive(item, "name");
+        cJSON *created = cJSON_GetObjectItemCaseSensitive(item, "created_at");
+
+        if (cJSON_IsString(id) && cJSON_IsString(name) && cJSON_IsString(created)
+            && card_count < MAX_CARDS) {
+            Card *card = &cards[card_count++];
+            snprintf(card->id, CARD_ID_LEN, "%s", id->valuestring);
+            snprintf(card->name, CARD_NAME_LEN, "%s", name->valuestring);
+            snprintf(card->created_at, CARD_DATE_LEN, "%s", created->valuestring);
+        }
+    }
+
+    cJSON_Delete(root);
+}
+
+static void cards_save(void) {
+    char path[1024];
+    cards_path(path, sizeof(path));
+
+#ifndef NDEBUG
+    platform_make_dir(".tmp");
+#endif
+
+    cJSON *root = cJSON_CreateArray();
+    if (root == NULL) {
+        return;
+    }
+
+    for (size_t i = 0; i < card_count; i++) {
+        cJSON *item = cJSON_CreateObject();
+        if (item == NULL) {
+            continue;
+        }
+        cJSON_AddStringToObject(item, "id", cards[i].id);
+        cJSON_AddStringToObject(item, "name", cards[i].name);
+        cJSON_AddStringToObject(item, "created_at", cards[i].created_at);
+        cJSON_AddItemToArray(root, item);
+    }
+
+    char *text = cJSON_Print(root);
+    cJSON_Delete(root);
+    if (text == NULL) {
+        return;
+    }
+
+    FILE *file = fopen(path, "wb");
+    if (file != NULL) {
+        fputs(text, file);
+        fclose(file);
+    }
+
+    cJSON_free(text);
+}
+
+void cards_init(void) {
+    cards_load();
+}
 
 static void make_timestamp(char out[CARD_DATE_LEN]) {
     time_t     now = time(NULL);
@@ -39,6 +147,7 @@ static void card_add(const char *name) {
     platform_uuid(card->id);
     snprintf(card->name, CARD_NAME_LEN, "%s", name);
     make_timestamp(card->created_at);
+    cards_save();
 }
 
 static void card_remove(size_t index) {
@@ -50,6 +159,7 @@ static void card_remove(size_t index) {
         cards[i] = cards[i + 1];
     }
     card_count--;
+    cards_save();
 }
 
 static void card_create_screen(void) {

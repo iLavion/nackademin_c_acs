@@ -2,6 +2,8 @@
 
 #include <app.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -42,6 +44,27 @@ void platform_uuid(char out[37]) {
     uuid_t id;
     uuid_generate_random(id);
     uuid_unparse_lower(id, out);
+}
+
+void platform_exec_dir(char *out, size_t size) {
+    ssize_t length = readlink("/proc/self/exe", out, size - 1);
+
+    if (length <= 0) {
+        if (getcwd(out, size) == NULL) {
+            snprintf(out, size, ".");
+        }
+        return;
+    }
+
+    out[length] = '\0';
+    char *slash = strrchr(out, '/');
+    if (slash != NULL) {
+        *slash = '\0';
+    }
+}
+
+void platform_make_dir(const char *path) {
+    mkdir(path, 0755);
 }
 
 InputKey input_read_key(void) {

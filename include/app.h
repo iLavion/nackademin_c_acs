@@ -58,6 +58,8 @@ uint32_t platform_ticks_ms(void);
 void platform_cursor_hide(void);
 void platform_cursor_show(void);
 void platform_uuid(char out[37]);
+void platform_exec_dir(char *out, size_t size);
+void platform_make_dir(const char *path);
 
 void ui_clear(void);
 void ui_title(const char *title);
@@ -65,3 +67,4 @@ void ui_item(const char *label, bool selected);
 void ui_flush(void);
 
 void card_test_screen(void);
+void cards_init(void);

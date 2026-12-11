@@ -3,6 +3,7 @@
 
 int main(void) {
     input_init();
+    cards_init();
     platform_cursor_hide();
 
     Screen screen = SCREEN_MENU;
