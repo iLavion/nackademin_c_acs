@@ -1,7 +1,6 @@
 #pragma once
 
 #include <stdbool.h>
-#include <stddef.h>
 
 #define RESET "\033[0m"
 #define BG "\033[47m"
@@ -17,6 +16,13 @@ typedef struct {
 } ScreenHandler;
 
 extern ScreenHandler menu;
+
+typedef Screen (*MenuAction)(void);
+
+typedef struct {
+    const char *label;
+    MenuAction  action;
+} MenuItem;
 
 typedef struct {
     int  number;

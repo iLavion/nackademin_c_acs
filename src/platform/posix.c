@@ -9,17 +9,13 @@
 
 static struct termios original;
 
-uint32_t platform_ticks_ms(
-    void
-) {
+uint32_t platform_ticks_ms(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint32_t)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
 }
 
-void input_init(
-    void
-) {
+void input_init(void) {
     tcgetattr(STDIN_FILENO, &original);
     struct termios raw = original;
     raw.c_lflag &= ~(ICANON | ECHO);
@@ -28,29 +24,21 @@ void input_init(
     tcsetattr(STDIN_FILENO, TCSANOW, &raw);
 }
 
-void input_shutdown(
-    void
-) {
+void input_shutdown(void) {
     tcsetattr(STDIN_FILENO, TCSANOW, &original);
 }
 
-void platform_cursor_hide(
-    void
-) {
+void platform_cursor_hide(void) {
     fputs("\033[?25l", stdout);
     fflush(stdout);
 }
 
-void platform_cursor_show(
-    void
-) {
+void platform_cursor_show(void) {
     fputs("\033[?25h", stdout);
     fflush(stdout);
 }
 
-Input input_poll(
-    void
-) {
+Input input_poll(void) {
     char key;
     if (read(STDIN_FILENO, &key, 1) != 1) {
         return INPUT_NONE;

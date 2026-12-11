@@ -61,7 +61,9 @@ void input_shutdown(void) {
     }
 }
 
-uint32_t platform_ticks_ms(void) { return (uint32_t)GetTickCount(); }
+uint32_t platform_ticks_ms(void) {
+    return (uint32_t)GetTickCount();
+}
 
 void platform_cursor_hide(void) {
     HANDLE              output = GetStdHandle(STD_OUTPUT_HANDLE);
